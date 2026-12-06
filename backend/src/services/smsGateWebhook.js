@@ -18,6 +18,25 @@ export function verifyWebhookSignature(rawBody, timestamp, signature) {
     return crypto.timingSafeEqual(expectedBuf, actualBuf);
 }
 
+// TEMPORARY diagnostic for a rejected signature: reports which signing
+// variant (if any) the received X-Signature matches, plus sizes and clock
+// skew. Never logs the secret, the signature or the body text.
+export function describeSignatureMismatch(rawBody, timestamp, signature) {
+    if (!SMS_GATE_WEBHOOK_SECRET) return 'server secret is EMPTY';
+    const sig = String(signature || '').trim().toLowerCase();
+    const h = (data, enc = 'hex') => crypto.createHmac('sha256', SMS_GATE_WEBHOOK_SECRET).update(data).digest(enc);
+    const variants = {
+        'body+ts hex': h(rawBody + timestamp),
+        'body hex': h(rawBody),
+        'ts+body hex': h(timestamp + rawBody),
+        'body+ts base64': h(rawBody + timestamp, 'base64').toLowerCase(),
+        'trimmed-secret body+ts hex': crypto.createHmac('sha256', SMS_GATE_WEBHOOK_SECRET.trim()).update(rawBody + timestamp).digest('hex'),
+    };
+    const match = Object.entries(variants).find(([, v]) => v === sig)?.[0] || 'none (signed with a different key)';
+    const skew = Math.round(Date.now() / 1000 - Number(timestamp));
+    return `match=${match}; sigLen=${sig.length}; bodyBytes=${Buffer.byteLength(rawBody)}; ts=${timestamp}; skewSec=${skew}; secretLen=${SMS_GATE_WEBHOOK_SECRET.length}`;
+}
+
 // Idempotent: lists SMS Gate's currently registered webhooks and only
 // creates ours if it's missing. Safe to call on every server boot — Render's
 // free tier restarts/sleeps often, and re-registering an identical webhook

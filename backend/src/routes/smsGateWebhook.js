@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { verifyWebhookSignature } from '../services/smsGateWebhook.js';
+import { verifyWebhookSignature, describeSignatureMismatch } from '../services/smsGateWebhook.js';
 import {
     createInboundMessageOnce, findJobForReplyByPhone, findRecentPhoneConversation, last10Digits,
 } from '../models/jobMessage.js';
@@ -18,6 +18,9 @@ router.post('/webhook', async (req, res) => {
         // Logged (no secrets, no body) so a signing-key mismatch can't hide as
         // a silent 401 — the only trace would otherwise be SMS Gate's side.
         console.log(`SMS Gate webhook: rejected, invalid signature (X-Signature ${signature ? 'present' : 'missing'}, X-Timestamp ${timestamp ? 'present' : 'missing'})`);
+        if (req.rawBody && timestamp && signature) {
+            console.log(`SMS Gate webhook: signature diagnostic — ${describeSignatureMismatch(req.rawBody.toString('utf8'), timestamp, signature)}`);
+        }
         return res.status(401).json({ error: 'Invalid signature' });
     }
 
